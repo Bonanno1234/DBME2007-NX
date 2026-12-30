@@ -126,7 +126,12 @@ Open a [GitHub Issue](../../issues/new/choose) using the **Bug Report** template
 
 ### Changelog
 
-#### v1.5.3 - 2026-12-31 (Latest)
+#### v1.5.4 - 2026-12-31 (Latest)
+- **In-Game Recovery Tools (`R3 -> Settings`):**
+  - **`FIX FREEZE (RESET ROUND & UNSTUCK FIGHTERS)`:** Clears stuck keys/macros and pulses WinMUGEN native `F4` Round Reset to immediately unstuck frozen fighters or broken animations.
+  - **`FIX MOVE CMD (RE-DETECT P1 & P2 FROM RAM)`:** Reads active P1/P2 fighter names directly from WinMUGEN guest RAM (`0x4B5B4C -> +0xB754 / +0xB758`) with persistent fallback cache, and permanently removes the `vs.ogg` Move Command wipe in `bgm_player.cpp` + auto-recovers whenever opening `R3`.
+
+#### v1.5.3 - 2026-12-31
 - **Full 2-Joy-Con & 2-Player Input Overhaul:**
   - Fixed duplicate `SDL_CONTROLLERDEVICEADDED` registration and added `SDL_CONTROLLERDEVICEREMOVED` hot-swap cleanup so switching live between Handheld, 2 Single Horizontal Joy-Cons, and 2 Full Controllers (Dual Joy-Con / Pro Controller) works seamlessly without restarting.
   - Added full **Left Stick movement**, **Easy Skill (`ZR`/`ZL`)**, and **D-Pad Diagonal Assist** for **Player 2** (previously P2 analog stick and Easy Skill were unmapped, blocking movement on a Single Horizontal Joy-Con).
