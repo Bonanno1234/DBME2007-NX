@@ -32,7 +32,7 @@ DBME2007-NX.elf: $(OBJS)
 	$(CXX) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
 
 DBME2007-NX.nacp:
-	$(NACPTOOL) --create "Dragon Ball Z Mugen Edition 2007" "Port By Bonano" "1.5.2" $@
+	$(NACPTOOL) --create "Dragon Ball Z Mugen Edition 2007" "Port By Bonano" "1.5.3" $@
 
 DBME2007-NX.nro: DBME2007-NX.elf DBME2007-NX.nacp
 	$(ELF2NRO) DBME2007-NX.elf $@ --icon=icon.jpg --nacp=DBME2007-NX.nacp --romfsdir=romfs

@@ -352,7 +352,12 @@ static SDL_Window* g_win = nullptr;
 static SDL_Renderer* g_ren = nullptr;
 static SDL_Texture* g_tex = nullptr;
 static SDL_AudioDeviceID g_aud = 0;
-static std::vector<SDL_GameController*> g_pads;
+struct PadSlot {
+    SDL_GameController* gc;
+    SDL_JoystickID id;
+    int player; // 0 = P1, 1 = P2, etc.
+};
+static std::vector<PadSlot> g_pads;
 static uint32_t g_rgb565_lut[65536];
 static std::vector<uint32_t> g_argb_fb;
 
@@ -565,129 +570,216 @@ enum {
     AK_F1=47, AK_F2=48, AK_F3=49, AK_F4=50, AK_F5=51
 };
 
-static bool g_p1_dpad[4] = {false, false, false, false};  // U, D, L, R
-static bool g_p1_stick[4] = {false, false, false, false}; // U, D, L, R
-static bool g_p1_zl_held = false;
-static bool g_p1_zr_held = false;
-static bool g_p1_facing_right = true;
-static uint64_t g_last_down_rel_us = 0;
-static uint64_t g_diag_down_until_us = 0;
+struct PlayerKeyMap {
+    uint8_t up, down, left, right;
+    uint8_t kick_l, kick_m, kick_h;   // a, b, c
+    uint8_t punch_l, punch_m, punch_h; // x, y, z
+    uint8_t start;
+};
+
+static const PlayerKeyMap kPlayerKeys[2] = {
+    // P1: Arrows + A,S,D (a,b,c) + Z,X,C (x,y,z) + Enter
+    { AK_UP, AK_DOWN, AK_LEFT, AK_RIGHT, AK_A, AK_S, AK_D, AK_Z, AK_X, AK_C, AK_ENTER },
+    // P2: I,K,J,L + Numpad 0,2,4 (a,b,c) + Numpad 1,3,5 (x,y,z) + Numpad Enter (91)
+    { AK_I, AK_K, AK_J, AK_L, 76, 78, 80, 77, 79, 81, 91 }
+};
 
 struct MacroStep {
     uint8_t keys[4];
     int count;
     uint32_t dur_us;
 };
-static MacroStep g_macro_steps[12];
-static int g_macro_len = 0;
-static int g_macro_idx = 0;
-static bool g_macro_active = false;
-static uint64_t g_macro_step_end_us = 0;
+
+struct PlayerInput {
+    bool dpad[4]  = {false, false, false, false}; // U, D, L, R
+    bool stick[4] = {false, false, false, false}; // U, D, L, R
+    bool sl_held  = false;
+    bool sr_held  = false;
+    bool zl_held  = false;
+    bool zr_held  = false;
+    bool facing_right = true;
+    uint64_t last_down_rel_us = 0;
+    uint64_t diag_down_until_us = 0;
+    MacroStep macro_steps[12];
+    int macro_len = 0;
+    int macro_idx = 0;
+    bool macro_active = false;
+    uint64_t macro_step_end_us = 0;
+};
+
+static PlayerInput g_players[2];
+static bool g_ov_stick[4] = {false, false, false, false};
 
 static uint64_t get_now_us() {
     return SDL_GetPerformanceCounter() * 1000000ULL / SDL_GetPerformanceFrequency();
 }
 
-static void sync_p1_dirs() {
-    if (g_macro_active) return;
-    bool diag_down = (g_diag_down_until_us != 0 && get_now_us() < g_diag_down_until_us);
-    set_alleg_key(AK_UP,    g_p1_dpad[0] || g_p1_stick[0]);
-    set_alleg_key(AK_DOWN,  g_p1_dpad[1] || g_p1_stick[1] || diag_down);
-    set_alleg_key(AK_LEFT,  g_p1_dpad[2] || g_p1_stick[2]);
-    set_alleg_key(AK_RIGHT, g_p1_dpad[3] || g_p1_stick[3]);
+static bool is_single_joycon(int p) {
+#ifdef __SWITCH__
+    HidNpadIdType nid = (p == 0) ? HidNpadIdType_No1 : HidNpadIdType_No2;
+    u32 style = hidGetNpadStyleSet(nid);
+    return (style & (HidNpadStyleTag_NpadJoyLeft | HidNpadStyleTag_NpadJoyRight)) != 0;
+#else
+    (void)p;
+    return false;
+#endif
 }
 
-static void macro_release_cur() {
-    if (!g_macro_active || g_macro_idx < 0 || g_macro_idx >= g_macro_len) return;
-    const auto& st = g_macro_steps[g_macro_idx];
+static void open_pad_device(int dev_idx) {
+    if (!SDL_IsGameController(dev_idx)) return;
+    SDL_GameController* gc = SDL_GameControllerOpen(dev_idx);
+    if (!gc) return;
+    SDL_Joystick* js = SDL_GameControllerGetJoystick(gc);
+    SDL_JoystickID id = js ? SDL_JoystickInstanceID(js) : -1;
+    for (const auto& s : g_pads) {
+        if (s.id == id) {
+            SDL_GameControllerClose(gc);
+            return;
+        }
+    }
+    int pidx = SDL_GameControllerGetPlayerIndex(gc);
+    if (pidx < 0) pidx = (int)g_pads.size();
+    g_pads.push_back({gc, id, pidx});
+    dbme_log("[DBME2007-NX] Pad added: dev=%d id=%d player=%d name=%s\n",
+             dev_idx, (int)id, pidx, SDL_GameControllerName(gc) ? SDL_GameControllerName(gc) : "?");
+}
+
+static int get_pad_player(SDL_JoystickID id) {
+    for (size_t i = 0; i < g_pads.size(); i++) {
+        if (g_pads[i].id == id) {
+            int p = g_pads[i].player;
+            if (p == 0 || p == 1) return p;
+            return (i < 2) ? (int)i : -1;
+        }
+    }
+    return 0;
+}
+
+static void sync_player_dirs(int p) {
+    if (p < 0 || p > 1) return;
+    auto& pi = g_players[p];
+    const auto& km = kPlayerKeys[p];
+    if (pi.macro_active) return;
+    bool diag_down = (pi.diag_down_until_us != 0 && get_now_us() < pi.diag_down_until_us);
+    set_alleg_key(km.up,    pi.dpad[0] || pi.stick[0]);
+    set_alleg_key(km.down,  pi.dpad[1] || pi.stick[1] || diag_down);
+    set_alleg_key(km.left,  pi.dpad[2] || pi.stick[2]);
+    set_alleg_key(km.right, pi.dpad[3] || pi.stick[3]);
+}
+
+static void macro_release_cur(int p) {
+    auto& pi = g_players[p];
+    if (!pi.macro_active || pi.macro_idx < 0 || pi.macro_idx >= pi.macro_len) return;
+    const auto& st = pi.macro_steps[pi.macro_idx];
     for (int i = 0; i < st.count; i++) set_alleg_key(st.keys[i], false);
 }
 
-static void stop_macro() {
-    if (g_macro_active) {
-        macro_release_cur();
-        g_macro_active = false;
-        g_macro_len = 0;
-        g_macro_idx = 0;
+static void stop_macro(int p) {
+    auto& pi = g_players[p];
+    if (pi.macro_active) {
+        macro_release_cur(p);
+        pi.macro_active = false;
+        pi.macro_len = 0;
+        pi.macro_idx = 0;
     }
 }
 
-static void start_macro(const MacroStep* steps, int len) {
-    stop_macro();
+static void start_macro(int p, const MacroStep* steps, int len) {
+    stop_macro(p);
     if (len <= 0 || len > 12) return;
-    // Release any held directions so the motion sequence starts cleanly
-    set_alleg_key(AK_UP, false); set_alleg_key(AK_DOWN, false);
-    set_alleg_key(AK_LEFT, false); set_alleg_key(AK_RIGHT, false);
-    for (int i = 0; i < len; i++) g_macro_steps[i] = steps[i];
-    g_macro_len = len;
-    g_macro_idx = 0;
-    g_macro_active = true;
-    const auto& st = g_macro_steps[0];
+    auto& pi = g_players[p];
+    const auto& km = kPlayerKeys[p];
+    set_alleg_key(km.up, false); set_alleg_key(km.down, false);
+    set_alleg_key(km.left, false); set_alleg_key(km.right, false);
+    for (int i = 0; i < len; i++) pi.macro_steps[i] = steps[i];
+    pi.macro_len = len;
+    pi.macro_idx = 0;
+    pi.macro_active = true;
+    const auto& st = pi.macro_steps[0];
     for (int i = 0; i < st.count; i++) set_alleg_key(st.keys[i], true);
-    g_macro_step_end_us = get_now_us() + st.dur_us;
+    pi.macro_step_end_us = get_now_us() + st.dur_us;
 }
 
-static uint8_t p1_fwd_key() {
-    if (g_p1_dpad[3] || g_p1_stick[3]) return AK_RIGHT;
-    if (g_p1_dpad[2] || g_p1_stick[2]) return AK_LEFT;
-    return g_p1_facing_right ? AK_RIGHT : AK_LEFT;
+static uint8_t player_fwd_key(int p) {
+    const auto& pi = g_players[p];
+    const auto& km = kPlayerKeys[p];
+    if (pi.dpad[3] || pi.stick[3]) return km.right;
+    if (pi.dpad[2] || pi.stick[2]) return km.left;
+    return pi.facing_right ? km.right : km.left;
 }
-static uint8_t p1_back_key() {
-    return (p1_fwd_key() == AK_RIGHT) ? AK_LEFT : AK_RIGHT;
+static uint8_t player_back_key(int p) {
+    const auto& km = kPlayerKeys[p];
+    return (player_fwd_key(p) == km.right) ? km.left : km.right;
 }
 
-static void trigger_macro_qcf(uint8_t btn) {
-    uint8_t f = p1_fwd_key();
+static void trigger_macro_qcf(int p, uint8_t btn) {
+    uint8_t d = kPlayerKeys[p].down;
+    uint8_t f = player_fwd_key(p);
     MacroStep s[] = {
-        {{AK_DOWN}, 1, 34000},
-        {{AK_DOWN, f}, 2, 34000},
+        {{d}, 1, 34000},
+        {{d, f}, 2, 34000},
         {{f}, 1, 34000},
         {{f, btn}, 2, 68000},
         {{}, 0, 17000}
     };
-    start_macro(s, 5);
+    start_macro(p, s, 5);
 }
-static void trigger_macro_qcf2(uint8_t btn) {
-    uint8_t f = p1_fwd_key();
+static void trigger_macro_qcf2(int p, uint8_t btn) {
+    uint8_t d = kPlayerKeys[p].down;
+    uint8_t f = player_fwd_key(p);
     MacroStep s[] = {
-        {{AK_DOWN}, 1, 34000},
-        {{AK_DOWN, f}, 2, 34000},
+        {{d}, 1, 34000},
+        {{d, f}, 2, 34000},
         {{f}, 1, 34000},
-        {{AK_DOWN}, 1, 34000},
-        {{AK_DOWN, f}, 2, 34000},
+        {{d}, 1, 34000},
+        {{d, f}, 2, 34000},
         {{f}, 1, 34000},
         {{f, btn}, 2, 68000},
         {{}, 0, 17000}
     };
-    start_macro(s, 8);
+    start_macro(p, s, 8);
 }
-static void trigger_macro_qcb(uint8_t btn) {
-    uint8_t b = p1_back_key();
+static void trigger_macro_qcb(int p, uint8_t btn) {
+    uint8_t d = kPlayerKeys[p].down;
+    uint8_t b = player_back_key(p);
     MacroStep s[] = {
-        {{AK_DOWN}, 1, 34000},
-        {{AK_DOWN, b}, 2, 34000},
+        {{d}, 1, 34000},
+        {{d, b}, 2, 34000},
         {{b}, 1, 34000},
         {{b, btn}, 2, 68000},
         {{}, 0, 17000}
     };
-    start_macro(s, 5);
+    start_macro(p, s, 5);
 }
-static void trigger_macro_combo(uint8_t k1, uint8_t k2, uint8_t k3) {
+static void trigger_macro_combo(int p, uint8_t k1, uint8_t k2, uint8_t k3) {
     int cnt = k3 ? 3 : 2;
     MacroStep s[] = {
         {{k1, k2, k3}, cnt, 85000},
         {{}, 0, 17000}
     };
-    start_macro(s, 2);
+    start_macro(p, s, 2);
+}
+
+static void clear_player_keys(int p) {
+    if (p < 0 || p > 1) return;
+    stop_macro(p);
+    auto& pi = g_players[p];
+    const auto& km = kPlayerKeys[p];
+    pi.diag_down_until_us = 0;
+    for (int i = 0; i < 4; i++) { pi.dpad[i] = false; pi.stick[i] = false; }
+    pi.sl_held = pi.sr_held = pi.zl_held = pi.zr_held = false;
+    set_alleg_key(km.up, false); set_alleg_key(km.down, false);
+    set_alleg_key(km.left, false); set_alleg_key(km.right, false);
+    set_alleg_key(km.kick_l, false); set_alleg_key(km.kick_m, false); set_alleg_key(km.kick_h, false);
+    set_alleg_key(km.punch_l, false); set_alleg_key(km.punch_m, false); set_alleg_key(km.punch_h, false);
+    set_alleg_key(km.start, false);
 }
 
 static void clear_all_alleg_keys() {
-    stop_macro();
-    g_diag_down_until_us = 0;
+    clear_player_keys(0);
+    clear_player_keys(1);
+    for (int i = 0; i < 4; i++) g_ov_stick[i] = false;
     for (int i = 1; i < 128; i++) set_alleg_key(i, false);
-    for (int i = 0; i < 4; i++) { g_p1_dpad[i] = false; g_p1_stick[i] = false; }
-    g_p1_zl_held = false;
-    g_p1_zr_held = false;
 }
 
 static int sdl_to_alleg(SDL_Scancode sc) {
@@ -750,16 +842,40 @@ static void pump_events_and_timers() {
             }
         }
         if (ev.type == SDL_CONTROLLERDEVICEADDED) {
-            SDL_GameController* gc = SDL_GameControllerOpen(ev.cdevice.which);
-            if (gc) g_pads.push_back(gc);
+            open_pad_device(ev.cdevice.which);
+        }
+        if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
+            SDL_JoystickID rid = ev.cdevice.which;
+            for (auto it = g_pads.begin(); it != g_pads.end(); ++it) {
+                if (it->id == rid) {
+                    int p = it->player;
+                    SDL_GameControllerClose(it->gc);
+                    g_pads.erase(it);
+                    if (p == 0 || p == 1) clear_player_keys(p);
+                    dbme_log("[DBME2007-NX] Pad removed: id=%d player=%d\n", (int)rid, p);
+                    break;
+                }
+            }
         }
         if (ev.type == SDL_CONTROLLERBUTTONDOWN || ev.type == SDL_CONTROLLERBUTTONUP) {
             bool dn = (ev.type == SDL_CONTROLLERBUTTONDOWN);
             int b = ev.cbutton.button;
-            bool is_p2 = (g_pads.size() >= 2 && ev.cbutton.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[1])));
-            // R3 (Right Stick Click) toggles the Port Menu Overlay
-            if (!is_p2 && dn && b == SDL_CONTROLLER_BUTTON_RIGHTSTICK) { g_overlay.toggle(); clear_all_alleg_keys(); continue; }
-            if (g_overlay.active && !is_p2 && dn) {
+            int p = get_pad_player(ev.cbutton.which);
+            if (p < 0 || p > 1) continue;
+            auto& pi = g_players[p];
+            const auto& km = kPlayerKeys[p];
+            bool single_jc = is_single_joycon(p);
+
+            if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  pi.sl_held = dn;
+            if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) pi.sr_held = dn;
+
+            // P1 Port Menu toggle: R3 always, or L3 when P1 uses a Single Joy-Con
+            if (p == 0 && dn && (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK || (single_jc && b == SDL_CONTROLLER_BUTTON_LEFTSTICK))) {
+                g_overlay.toggle();
+                clear_all_alleg_keys();
+                continue;
+            }
+            if (g_overlay.active && p == 0 && dn) {
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) g_overlay.handle_button(0);
                 else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) g_overlay.handle_button(1);
                 else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) g_overlay.handle_button(2);
@@ -768,102 +884,122 @@ static void pump_events_and_timers() {
                 else if (b == SDL_CONTROLLER_BUTTON_B) g_overlay.handle_button(5);
                 else if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) g_overlay.handle_button(6);
                 else if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) g_overlay.handle_button(7);
+                else if (b == SDL_CONTROLLER_BUTTON_Y) g_overlay.handle_button(9); // Single Joy-Con tab switch
                 continue;
             }
             if (!g_overlay.active) {
-                if (!is_p2) {
-                    // Easy Skill shortcuts (ZR = Forward Special/Super, ZL = Back Special/Multi-Button)
-                    if (dn && g_overlay.easy_skill && (g_p1_zr_held || g_p1_zl_held)) {
-                        if (g_p1_zr_held) {
-                            if (b == SDL_CONTROLLER_BUTTON_Y) { trigger_macro_qcf(AK_Z); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_X) { trigger_macro_qcf(AK_X); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_B) { trigger_macro_qcf(AK_A); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_A) { trigger_macro_qcf(AK_S); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  { trigger_macro_qcf2(AK_D); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { trigger_macro_qcf2(AK_C); continue; }
-                        } else if (g_p1_zl_held) {
-                            if (b == SDL_CONTROLLER_BUTTON_Y) { trigger_macro_qcb(AK_Z); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_X) { trigger_macro_qcb(AK_X); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_B) { trigger_macro_qcb(AK_A); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_A) { trigger_macro_combo(AK_Z, AK_X, 0); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { trigger_macro_combo(AK_X, AK_C, 0); continue; }
-                            if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  { trigger_macro_combo(AK_Z, AK_X, AK_C); continue; }
+                // Easy Skill shortcuts for BOTH P1 and P2 (ZR = Forward Special/Super, ZL = Back Special/Combo)
+                if (dn && g_overlay.easy_skill && (pi.zr_held || pi.zl_held)) {
+                    if (pi.zr_held) {
+                        if (b == SDL_CONTROLLER_BUTTON_Y) { trigger_macro_qcf(p, km.punch_l); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_X) { trigger_macro_qcf(p, km.punch_m); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_B) { trigger_macro_qcf(p, km.kick_l); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_A) { trigger_macro_qcf(p, km.kick_m); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  { trigger_macro_qcf2(p, km.kick_h); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { trigger_macro_qcf2(p, km.punch_h); continue; }
+                    } else if (pi.zl_held) {
+                        if (b == SDL_CONTROLLER_BUTTON_Y) { trigger_macro_qcb(p, km.punch_l); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_X) { trigger_macro_qcb(p, km.punch_m); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_B) { trigger_macro_qcb(p, km.kick_l); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_A) { trigger_macro_combo(p, km.punch_l, km.punch_m, 0); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { trigger_macro_combo(p, km.punch_m, km.punch_h, 0); continue; }
+                        if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  { trigger_macro_combo(p, km.punch_l, km.punch_m, km.punch_h); continue; }
+                    }
+                }
+                // D-Pad (with diagonal assist for both P1 and P2)
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_UP)    { pi.dpad[0] = dn; sync_player_dirs(p); }
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN)  {
+                    if (!dn && pi.dpad[1]) pi.last_down_rel_us = get_now_us();
+                    pi.dpad[1] = dn;
+                    sync_player_dirs(p);
+                }
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT)  {
+                    if (dn) {
+                        pi.facing_right = false;
+                        if (g_overlay.easy_skill && !pi.dpad[1] && (get_now_us() - pi.last_down_rel_us) <= 110000ULL) {
+                            pi.diag_down_until_us = get_now_us() + 34000ULL;
                         }
                     }
-                    // P1 MUGEN default keys: Arrows + A,S,D (a,b,c) + Z,X,C (x,y,z) + Enter (Start)
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP)    { g_p1_dpad[0] = dn; sync_p1_dirs(); }
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN)  {
-                        if (!dn && g_p1_dpad[1]) g_last_down_rel_us = get_now_us();
-                        g_p1_dpad[1] = dn;
-                        sync_p1_dirs();
-                    }
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT)  {
-                        if (dn) {
-                            g_p1_facing_right = false;
-                            if (g_overlay.easy_skill && !g_p1_dpad[1] && (get_now_us() - g_last_down_rel_us) <= 110000ULL) {
-                                g_diag_down_until_us = get_now_us() + 34000ULL;
-                            }
+                    pi.dpad[2] = dn; sync_player_dirs(p);
+                }
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+                    if (dn) {
+                        pi.facing_right = true;
+                        if (g_overlay.easy_skill && !pi.dpad[1] && (get_now_us() - pi.last_down_rel_us) <= 110000ULL) {
+                            pi.diag_down_until_us = get_now_us() + 34000ULL;
                         }
-                        g_p1_dpad[2] = dn; sync_p1_dirs();
                     }
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
-                        if (dn) {
-                            g_p1_facing_right = true;
-                            if (g_overlay.easy_skill && !g_p1_dpad[1] && (get_now_us() - g_last_down_rel_us) <= 110000ULL) {
-                                g_diag_down_until_us = get_now_us() + 34000ULL;
-                            }
-                        }
-                        g_p1_dpad[3] = dn; sync_p1_dirs();
+                    pi.dpad[3] = dn; sync_player_dirs(p);
+                }
+                // 6-button fighting layout (identical on Full Controller & Single Horizontal Joy-Con)
+                if (b == SDL_CONTROLLER_BUTTON_B)             set_alleg_key(km.kick_l, dn);  // Kick L (a)
+                if (b == SDL_CONTROLLER_BUTTON_A)             set_alleg_key(km.kick_m, dn);  // Kick M (b)
+                if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  set_alleg_key(km.kick_h, dn);  // Kick H (c) / SL
+                if (b == SDL_CONTROLLER_BUTTON_Y)             set_alleg_key(km.punch_l, dn); // Punch L (x)
+                if (b == SDL_CONTROLLER_BUTTON_X)             set_alleg_key(km.punch_m, dn); // Punch M (y)
+                if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) set_alleg_key(km.punch_h, dn); // Punch H (z) / SR
+
+                // Start / Back handling for Full Controller & Single Joy-Con
+                if (p == 0) {
+                    if (b == SDL_CONTROLLER_BUTTON_START) {
+                        if (single_jc && pi.sl_held && pi.sr_held) set_alleg_key(AK_ESC, dn);
+                        else set_alleg_key(km.start, dn);
                     }
-                    if (b == SDL_CONTROLLER_BUTTON_B)          set_alleg_key(AK_A, dn); // Kick L (a)
-                    if (b == SDL_CONTROLLER_BUTTON_A)          set_alleg_key(AK_S, dn); // Kick M (b)
-                    if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) set_alleg_key(AK_D, dn); // Kick H (c)
-                    if (b == SDL_CONTROLLER_BUTTON_Y)          set_alleg_key(AK_Z, dn); // Punch L (x)
-                    if (b == SDL_CONTROLLER_BUTTON_X)          set_alleg_key(AK_X, dn); // Punch M (y)
-                    if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) set_alleg_key(AK_C, dn); // Punch H (z)
-                    if (b == SDL_CONTROLLER_BUTTON_START)      set_alleg_key(AK_ENTER, dn); // + Plus = Start / Taunt
-                    if (b == SDL_CONTROLLER_BUTTON_BACK)       set_alleg_key(AK_ESC, dn);   // - Minus = Back/Cancel (ESC)
+                    if (b == SDL_CONTROLLER_BUTTON_BACK) {
+                        if (single_jc && pi.sl_held && pi.sr_held) set_alleg_key(km.start, dn);
+                        else set_alleg_key(AK_ESC, dn);
+                    }
                 } else {
-                    // P2 MUGEN keys: I/K/J/L or Numpad (scancodes 76,78,80,77,79,81,91)
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP)    set_alleg_key(AK_I, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN)  set_alleg_key(AK_K, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT)  set_alleg_key(AK_J, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) set_alleg_key(AK_L, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_B)          set_alleg_key(76, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_A)          set_alleg_key(78, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) set_alleg_key(80, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_Y)          set_alleg_key(77, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_X)          set_alleg_key(79, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) set_alleg_key(81, dn);
-                    if (b == SDL_CONTROLLER_BUTTON_BACK)       set_alleg_key(91, dn);
+                    // P2: both + (Joy-Con R / Pro) and - (Joy-Con L) act as P2 Start / Taunt
+                    if (b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_BACK) {
+                        set_alleg_key(km.start, dn);
+                    }
                 }
             }
         }
         if (ev.type == SDL_CONTROLLERAXISMOTION) {
-            bool is_p2 = (g_pads.size() >= 2 && ev.caxis.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pads[1])));
-            if (!is_p2 && ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
+            int p = get_pad_player(ev.caxis.which);
+            if (p < 0 || p > 1) continue;
+            auto& pi = g_players[p];
+            if (ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
                 bool zl = ev.caxis.value > 14000;
-                if (g_overlay.active && zl && !g_p1_zl_held) g_overlay.handle_button(8);
-                g_p1_zl_held = zl;
+                if (p == 0 && g_overlay.active && zl && !pi.zl_held) g_overlay.handle_button(8);
+                pi.zl_held = zl;
             }
-            if (!is_p2 && ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+            if (ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
                 bool zr = ev.caxis.value > 14000;
-                if (g_overlay.active && zr && !g_p1_zr_held) g_overlay.handle_button(9);
-                g_p1_zr_held = zr;
+                if (p == 0 && g_overlay.active && zr && !pi.zr_held) g_overlay.handle_button(9);
+                pi.zr_held = zr;
             }
-            if (!is_p2 && !g_overlay.active) {
+            if (g_overlay.active) {
+                // Allow P1 Left Stick to navigate Port Menu Overlay (essential for Single Joy-Con)
+                if (p == 0 && ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+                    bool nl = (ev.caxis.value < -18000), nr = (ev.caxis.value > 18000);
+                    if (nl && !g_ov_stick[2]) g_overlay.handle_button(2);
+                    if (nr && !g_ov_stick[3]) g_overlay.handle_button(3);
+                    if (ev.caxis.value > -10000) g_ov_stick[2] = false; else if (nl) g_ov_stick[2] = true;
+                    if (ev.caxis.value <  10000) g_ov_stick[3] = false; else if (nr) g_ov_stick[3] = true;
+                } else if (p == 0 && ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                    bool nu = (ev.caxis.value < -18000), nd = (ev.caxis.value > 18000);
+                    if (nu && !g_ov_stick[0]) g_overlay.handle_button(0);
+                    if (nd && !g_ov_stick[1]) g_overlay.handle_button(1);
+                    if (ev.caxis.value > -10000) g_ov_stick[0] = false; else if (nu) g_ov_stick[0] = true;
+                    if (ev.caxis.value <  10000) g_ov_stick[1] = false; else if (nd) g_ov_stick[1] = true;
+                }
+            } else {
+                // Left Stick movement for BOTH P1 and P2 (Full Controller & Single Horizontal Joy-Con)
                 if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
                     bool nl = (ev.caxis.value < -15000);
                     bool nr = (ev.caxis.value > 15000);
-                    if (nl && !g_p1_stick[2]) g_p1_facing_right = false;
-                    if (nr && !g_p1_stick[3]) g_p1_facing_right = true;
-                    g_p1_stick[2] = nl;
-                    g_p1_stick[3] = nr;
-                    sync_p1_dirs();
+                    if (nl && !pi.stick[2]) pi.facing_right = false;
+                    if (nr && !pi.stick[3]) pi.facing_right = true;
+                    pi.stick[2] = nl;
+                    pi.stick[3] = nr;
+                    sync_player_dirs(p);
                 } else if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-                    g_p1_stick[0] = (ev.caxis.value < -15000);
-                    g_p1_stick[1] = (ev.caxis.value > 15000);
-                    sync_p1_dirs();
+                    pi.stick[0] = (ev.caxis.value < -15000);
+                    pi.stick[1] = (ev.caxis.value > 15000);
+                    sync_player_dirs(p);
                 }
             }
         }
@@ -871,31 +1007,34 @@ static void pump_events_and_timers() {
 
     uint64_t now_us = get_now_us();
 
-    // Advance active Easy Skill macro step-by-step
-    if (g_macro_active && now_us >= g_macro_step_end_us) {
-        macro_release_cur();
-        g_macro_idx++;
-        if (g_macro_idx < g_macro_len) {
-            const auto& st = g_macro_steps[g_macro_idx];
-            for (int i = 0; i < st.count; i++) set_alleg_key(st.keys[i], true);
-            g_macro_step_end_us = now_us + st.dur_us;
-        } else {
-            g_macro_active = false;
-            g_macro_len = 0;
-            g_macro_idx = 0;
-            sync_p1_dirs();
+    // Advance active Easy Skill macros & diagonal assist for BOTH P1 and P2
+    for (int p = 0; p < 2; p++) {
+        auto& pi = g_players[p];
+        if (pi.macro_active && now_us >= pi.macro_step_end_us) {
+            macro_release_cur(p);
+            pi.macro_idx++;
+            if (pi.macro_idx < pi.macro_len) {
+                const auto& st = pi.macro_steps[pi.macro_idx];
+                for (int i = 0; i < st.count; i++) set_alleg_key(st.keys[i], true);
+                pi.macro_step_end_us = now_us + st.dur_us;
+            } else {
+                pi.macro_active = false;
+                pi.macro_len = 0;
+                pi.macro_idx = 0;
+                sync_player_dirs(p);
+            }
         }
-    }
-    if (g_diag_down_until_us != 0 && now_us >= g_diag_down_until_us) {
-        g_diag_down_until_us = 0;
-        sync_p1_dirs();
+        if (pi.diag_down_until_us != 0 && now_us >= pi.diag_down_until_us) {
+            pi.diag_down_until_us = 0;
+            sync_player_dirs(p);
+        }
     }
 
     static int g_esc_pulse_ticks = 0;
     if (g_overlay.request_char_select) {
         g_overlay.request_char_select = false;
         clear_all_alleg_keys();
-        g_p1_facing_right = true;
+        g_players[0].facing_right = true; g_players[1].facing_right = false;
         g_overlay.reset_match_chars();
         set_alleg_key(AK_ESC, true);
         g_esc_pulse_ticks = 6; // Hold ESC briefly so MUGEN registers it cleanly, then auto-release
@@ -1925,7 +2064,7 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
     g_cpu = &cpu;
     g_base_dir = base_dir;
     g_log_fp = std::fopen((base_dir + "/dbme2007_nx.log").c_str(), "w");
-    dbme_log("[DBME2007-NX v1.5.2] Booting from: %s\n", base_dir.c_str());
+    dbme_log("[DBME2007-NX v1.5.3] Booting from: %s\n", base_dir.c_str());
 #ifdef __SWITCH__
     appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
     std::atexit([]() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); });
@@ -1959,10 +2098,10 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
     SwitchOverlay::show_loading_screen(g_ren, "LOADING GAME DATA...");
     g_overlay.load_ini(base_dir);
 
+    g_players[0].facing_right = true;
+    g_players[1].facing_right = false;
     for (int i = 0; i < SDL_NumJoysticks(); i++) {
-        if (SDL_IsGameController(i)) {
-            if (auto* gc = SDL_GameControllerOpen(i)) g_pads.push_back(gc);
-        }
+        open_pad_device(i);
     }
 
     SDL_AudioSpec want{}, have{};
@@ -2090,7 +2229,7 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
 void hle_shutdown() {
     BGMPlayer::instance().stop();
     if (g_aud) { SDL_CloseAudioDevice(g_aud); g_aud = 0; }
-    for (auto* gc : g_pads) SDL_GameControllerClose(gc);
+    for (auto& s : g_pads) SDL_GameControllerClose(s.gc);
     g_pads.clear();
     if (g_tex) { SDL_DestroyTexture(g_tex); g_tex = nullptr; }
     if (g_ren) { SDL_DestroyRenderer(g_ren); g_ren = nullptr; }

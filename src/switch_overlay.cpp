@@ -282,7 +282,7 @@ void SwitchOverlay::render(SDL_Renderer* ren) {
     SDL_RenderDrawRect(ren, &bg);
 
     SDL_Color gold{255, 200, 40, 255}, white{240, 240, 245, 255}, cyan{100, 220, 255, 255}, dim{150, 155, 175, 255};
-    draw_text(ren, 90, 60, "DBME2007-NX  V1.5.2   PORT BY BONANO", 3, gold);
+    draw_text(ren, 90, 60, "DBME2007-NX  V1.5.3   PORT BY BONANO", 3, gold);
     draw_text(ren, 90, 96, "[ZR] SWITCH TAB    [B / R3] RESUME", 2, dim);
 
     const char* tabs[3] = {"1. MOVE COMMAND", "2. CONTROLS", "3. SETTINGS"};
@@ -388,12 +388,12 @@ void SwitchOverlay::render(SDL_Renderer* ren) {
         draw_text(ren, 86, 650, "[UP/DOWN] SCROLL BOTH    [L/R] SCROLL P2", 2, dim);
     } else if (tab == 1) {
         const char* lines[] = {
-            "D-PAD / L-STICK : MOVE / JUMP / CROUCH (D-PAD DIAGONAL ASSIST)",
-            "[Y] / [X] / [R] : LIGHT / MEDIUM / HEAVY PUNCH (X / Y / Z)",
-            "[B] / [A] / [L] : LIGHT / MEDIUM / HEAVY KICK  (A / B / C)",
-            "[+] PLUS        : START / TAUNT / TRANSFORM",
-            "[-] MINUS       : BACK / CANCEL / RETURN TO MENU (ESC)",
-            "[R3] CLICK      : IN-GAME MENU (MOVE COMMAND & SETTINGS)",
+            "D-PAD / L-STICK : MOVE / JUMP / CROUCH (P1 & P2 FULL + SINGLE JOY-CON)",
+            "[Y] / [X] / [R/SR] : LIGHT / MEDIUM / HEAVY PUNCH (X / Y / Z)",
+            "[B] / [A] / [L/SL] : LIGHT / MEDIUM / HEAVY KICK  (A / B / C)",
+            "[+] PLUS / [-]     : P1 START / ESC   |   P2 START (BOTH + AND -)",
+            "SINGLE JOY-CON P1  : [SL+SR]+[-] = START  |  [SL+SR]+[+] = ESC",
+            "[R3] (OR [L3] 1JC) : IN-GAME MENU (USE [ZR] OR [Y] TO SWITCH TABS)",
         };
         int y = 186;
         for (const char* l : lines) { draw_text(ren, 96, y, l, 2, white); y += 34; }
@@ -485,7 +485,7 @@ void SwitchOverlay::show_loading_screen(SDL_Renderer* ren, const char* msg) {
     SDL_Rect badge{12, 678, 444, 30};
     SDL_SetRenderDrawColor(ren, 10, 10, 20, 200);
     SDL_RenderFillRect(ren, &badge);
-    draw_text(ren, 22, 686, "DBME2007-NX V1.5.2   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
+    draw_text(ren, 22, 686, "DBME2007-NX V1.5.3   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }
 
@@ -501,6 +501,6 @@ void SwitchOverlay::show_error_screen(SDL_Renderer* ren, const char* title, cons
     draw_text(ren, 110, 155, title ? title : "ERROR MESSAGE", 3, SDL_Color{255, 200, 40, 255});
     draw_text(ren, 110, 230, msg ? msg : "UNEXPECTED ERROR", 2, SDL_Color{235, 235, 245, 255});
     draw_text(ren, 110, 520, "LOG SAVED TO: DBME2007_NX.LOG   (PRESS + OR B TO EXIT)", 2, SDL_Color{140, 160, 220, 255});
-    draw_text(ren, 20, 686, "DBME2007-NX V1.5.2   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
+    draw_text(ren, 20, 686, "DBME2007-NX V1.5.3   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }

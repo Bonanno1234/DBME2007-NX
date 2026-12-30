@@ -1,7 +1,7 @@
 # Dragon Ball Z Mugen Edition 2007 - Nintendo Switch Port (Enhanced Edition)
 
 ![Platform](https://img.shields.io/badge/Platform-Nintendo%20Switch-E60012?style=flat-square)
-![Version](https://img.shields.io/badge/Release-v1.5.2c-blue?style=flat-square)
+![Version](https://img.shields.io/badge/Release-v1.5.3-blue?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Playable-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)
 
@@ -21,7 +21,7 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 <!-- Replace with actual screenshots captured directly from Nintendo Switch hardware -->
 | Loading / Main Menu | In-Game Match |
 | :---: | :---: |
-| [Menu]<img width="1280" height="720" alt="2026123017170500" src="https://github.com/user-attachments/assets/f48dbd5e-f10e-451d-950e-f888aa02b946" /> | [Gameplay]<img width="1280" height="720" alt="2026123017173600" src="https://github.com/user-attachments/assets/7dc74580-6025-40b0-9ccf-c0385fa8876c" /> |
+| ![Menu](docs/screenshots/menu.jpg) | ![Gameplay](docs/screenshots/gameplay.jpg) |
 
 ### Features
 
@@ -38,12 +38,11 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 - **Custom 720p Loading Screen & Switch Icon**: Centered Dragon Ball Z loading screen artwork embedded in RomFS + custom 256×256 icon.
 - **Local 2-Player Support**: Second Joy-Con pair / Pro Controller auto-mapped for VS Mode.
 
-
 ### Requirements & Installation
 
 - **Requirements:** Modded Nintendo Switch running custom firmware (**Atmosphere** / **HOS [e.g., 19.0.1+]**) and original PC files from **Dragon Ball M.U.G.E.N Edition 2007**.
 - **Installation Steps:**
-  1. Download `DBME2007-NX_v1.5.2c_GitHub_Release.zip` from the [Releases](../../releases) page.
+  1. Download `DBME2007-NX_v1.5.3_GitHub_Release.zip` from the [Releases](../../releases) page.
   2. Extract the archive to the root of your SD card:
      ```text
      sdmc:/switch/DBME2007-NX/
@@ -63,8 +62,6 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 
 ### Controls
 
-<img width="1280" height="720" alt="2026123017173900" src="https://github.com/user-attachments/assets/46da71e9-09c4-4ef0-a6bb-3beb98fb7ae1" />
-
 | Action | Switch Input |
 | :--- | :--- |
 | Move / Jump / Crouch | D-Pad / Left Stick |
@@ -72,8 +69,8 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 | Light / Medium / Heavy Kick (`A / B / C`) | `B` / `A` / `L` |
 | Start / Taunt / Transform | `+` (Plus) |
 | Back / Cancel / Return to Menu (`ESC`) | `-` (Minus) |
-| In-Game Port Menu (Move Command, Controls, Settings) | `R3` (Right Stick Click) |
-| Switch Menu Tabs (inside Overlay) | `ZR` |
+| In-Game Port Menu (Move Command, Controls, Settings) | `R3` (or `L3` on Single Joy-Con L) |
+| Switch Menu Tabs (inside Overlay) | `ZR` (or `Y` on Single Joy-Con) |
 
 #### Easy Skill Shortcuts *(Toggle ON/OFF in `R3 -> Settings`)*
 
@@ -96,7 +93,7 @@ The Character Select grid includes hidden rows below the bottom visible row (`Go
 
 ### Testing Status
 
-Tested on real Nintendo Switch hardware in **Title Override (Full RAM mode, 1024 MB guest heap)** for **v1.5.2c**:
+Tested on real Nintendo Switch hardware in **Title Override (Full RAM mode, 1024 MB guest heap)** for **v1.5.3**:
 
 | Component | Status | Notes |
 | :--- | :---: | :--- |
@@ -121,7 +118,13 @@ Open a [GitHub Issue](../../issues/new/choose) using the **Bug Report** template
 
 ### Changelog
 
-#### v1.5.2c - 2026-12-30 (Latest)
+#### v1.5.3 - 2026-12-31 (Latest)
+- **Full 2-Joy-Con & 2-Player Input Overhaul:**
+  - Fixed duplicate `SDL_CONTROLLERDEVICEADDED` registration and added `SDL_CONTROLLERDEVICEREMOVED` hot-swap cleanup so switching live between Handheld, 2 Single Horizontal Joy-Cons, and 2 Full Controllers (Dual Joy-Con / Pro Controller) works seamlessly without restarting.
+  - Added full **Left Stick movement**, **Easy Skill (`ZR`/`ZL`)**, and **D-Pad Diagonal Assist** for **Player 2** (previously P2 analog stick and Easy Skill were unmapped, blocking movement on a Single Horizontal Joy-Con).
+  - Added native **Single Horizontal Joy-Con** support for both P1 and P2: `SL`/`SR` map cleanly to Heavy Kick / Heavy Punch (`c`/`z`), P1 Stick Click (`L3`/`R3`) opens the Port Menu, Left Stick + `Y` navigate/switch tabs inside the Port Menu, `[SL+SR]+[-]` / `[SL+SR]+[+]` provide P1 Start/ESC, and both `+` and `-` work as P2 Start/Taunt.
+
+#### v1.5.2c - 2026-12-30
 - **Full 59-Character Bug-Fix Patcher (`tools/apply_charfix.py`):** Added a copyright-free patcher covering all 59 original 2007 characters:
   - Fixed stuck charge-ball / beam `Explod`s when hit-canceled on **Super Gogeta** (State 2600 `ID = 193` + `[State -2, CleanStuckBall2600]`) and 55 stuck-prone `removetime = -1, bindtime = -1` Explods across 11 additional characters.
   - Fixed Training Mode control freeze on **Mistic Gohan** and **GOKUSSJ3** (invalid `192`/`193` intro jump targets) plus universal `[State 0, FixTrainingCtrl]` across all 59 characters and `Fallback191` for 7 random-only `[Statedef 190]` dispatchers.
@@ -164,7 +167,7 @@ Bản **Native Nintendo Switch Port (Enhanced Edition)** không chính thức c�
 - **Hệ thống Easy Skill (`ZR` / `ZL`) & Hỗ trợ góc chéo D-Pad Joy-Con**:
   - Ra chiêu đặc biệt, tuyệt chiêu 2 vòng và tổ hợp 2–3 nút chỉ bằng 1 thao tác giữ `ZR`/`ZL` + nút đánh (có công tắc Bật/Tắt trong `R3 → Settings`).
   - Tự chèn 2 frame góc chéo (`↘`/`↙`) khi bấm D-Pad rời trên Joy-Con giúp xoay chiêu tay mượt hơn.
-- **Vá triệt để lỗi Arcade & 59 nhân vật (v1.5.2c)**:
+- **Vá triệt để lỗi Arcade & 59 nhân vật (v1.5.3)**:
   - Sửa lỗi crash `Assert failure in array.h line 110` sau cutscene Arcade (Krillin, Gohan2 tien...).
   - Kèm script vá lỗi không chứa file bản quyền `tools/apply_charfix.py` sửa dứt điểm lỗi dính quả cầu chưởng khi bị đánh cancel (Super Gogeta + 11 nhân vật khác) và lỗi đứng im không điều khiển được trong Training Mode (Mistic Gohan, GOKUSSJ3 + toàn bộ 59 nhân vật).
 - **Nâng cấp âm thanh & màn hình loading**: Bộ trộn âm thanh float + giới hạn mềm `tanh` loại bỏ hoàn toàn tiếng rè khi tung chưởng; màn hình loading 720p nền Dragon Ball Z căn chữ chuẩn tâm kèm icon 256×256.
@@ -172,7 +175,7 @@ Bản **Native Nintendo Switch Port (Enhanced Edition)** không chính thức c�
 
 ### Hướng dẫn cài đặt
 
-1. Tải `DBME2007-NX_v1.5.2c_GitHub_Release.zip` ở trang [Releases](../../releases) và giải nén vào gốc thẻ nhớ SD:
+1. Tải `DBME2007-NX_v1.5.3_GitHub_Release.zip` ở trang [Releases](../../releases) và giải nén vào gốc thẻ nhớ SD:
    ```text
    sdmc:/switch/DBME2007-NX/
    |-- DBME2007-NX.nro
@@ -198,8 +201,8 @@ Bản **Native Nintendo Switch Port (Enhanced Edition)** không chính thức c�
 | Đá Nhẹ / Vừa / Mạnh (`A / B / C`) | `B` / `A` / `L` |
 | Start / Taunt / Biến hình | `+` (Plus) |
 | Quay lại / Hủy (`ESC`) | `-` (Minus) |
-| Mở / Đóng Menu Port (Move Command, Controls, Settings) | `R3` (Nhấn cần phải) |
-| Chuyển tab trong Menu Port | `ZR` |
+| Mở / Đóng Menu Port (Move Command, Controls, Settings) | `R3` (hoặc `L3` trên 1 Joy-Con trái) |
+| Chuyển tab trong Menu Port | `ZR` (hoặc `Y` trên 1 Joy-Con đơn) |
 
 #### Phím tắt Easy Skill *(Bật/Tắt trong `R3 → Settings`)*
 
