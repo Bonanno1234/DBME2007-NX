@@ -28,6 +28,7 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 ### Features
 
 <img width="1280" height="720" alt="2026123017171100" src="https://github.com/user-attachments/assets/6e18273a-76ac-4182-b2a1-2799997197f5" />
+
 - **Native ARM64 Static Recompilation**: Runs the original 2007 engine logic natively on Nintendo Switch hardware at 60 FPS with dynamic guest RAM allocation up to **1024 MB** (in Title Override / Full RAM mode).
 - **720p Switch In-Game Overlay (`R3`)**:
   - **2-Column Live Move Command (`P1 | P2`)** covering all characters with 8-directional arrow glyphs, compact `2X(↓↘→)` notation, and automatic `(ZR+...)` / `(ZL+...)` Easy Skill hints.
