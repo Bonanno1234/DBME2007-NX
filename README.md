@@ -21,7 +21,7 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 <!-- Replace with actual screenshots captured directly from Nintendo Switch hardware -->
 | Loading / Main Menu | In-Game Match |
 | :---: | :---: |
-| ![Menu](docs/screenshots/menu.jpg) | ![Gameplay](docs/screenshots/gameplay.jpg) |
+| ![Menu](<img width="1280" height="720" alt="2026123017170500" src="https://github.com/user-attachments/assets/471c42fd-1d46-4288-b978-772bc8c13cc4" />) | ![Gameplay](<img width="1280" height="720" alt="2026123017173600" src="https://github.com/user-attachments/assets/bb86433a-5454-4a06-af30-940a7c61a3f5" />) |
 
 ### Features
 
