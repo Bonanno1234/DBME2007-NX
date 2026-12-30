@@ -59,13 +59,9 @@ void BGMPlayer::set_volume(int vol) {
 }
 
 bool BGMPlayer::play(const std::string& path, bool loop) {
-    // Detect Select.ogg / VS.ogg to reset P1/P2 lock for next match
     std::string low = path;
     for (char& c : low) if (c >= 'A' && c <= 'Z') c += 32;
-    if (low.find("select.ogg") != std::string::npos || low.find("vs.ogg") != std::string::npos ||
-        low.find("title.ogg") != std::string::npos) {
-        g_overlay.reset_match_chars();
-    }
+    // Keep Move Command P1/P2 intact across VS/Stage BGM transitions (v1.5.4)
 
     // Read file into memory OUTSIDE the audio lock so audio thread never stalls!
     FILE* fp = std::fopen(path.c_str(), "rb");

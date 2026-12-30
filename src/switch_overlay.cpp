@@ -504,3 +504,48 @@ void SwitchOverlay::show_error_screen(SDL_Renderer* ren, const char* title, cons
     draw_text(ren, 20, 686, "DBME2007-NX V1.5.3   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }
+
+static std::string norm_char_key(const std::string& s) {
+    std::string out;
+    for (unsigned char c : s) {
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out.push_back((char)c);
+        else if (c >= 'A' && c <= 'Z') out.push_back((char)(c + 32));
+    }
+    return out;
+}
+
+int SwitchOverlay::find_char_index(const std::string& name_or_folder) const {
+    std::string q = norm_char_key(name_or_folder);
+    if (q.empty()) return -1;
+    for (int i = 0; i < kCharMovelistCount; i++) {
+        if (norm_char_key(kCharMovelists[i].folder) == q ||
+            norm_char_key(kCharMovelists[i].display_name) == q) return i;
+    }
+    for (int i = 0; i < kCharMovelistCount; i++) {
+        std::string nf = norm_char_key(kCharMovelists[i].folder);
+        std::string nd = norm_char_key(kCharMovelists[i].display_name);
+        if ((!nf.empty() && (q.find(nf) != std::string::npos || nf.find(q) != std::string::npos)) ||
+            (!nd.empty() && (q.find(nd) != std::string::npos || nd.find(q) != std::string::npos))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void SwitchOverlay::apply_ram_chars(int p1_idx, int p2_idx) {
+    if (p1_idx >= 0 && p1_idx < kCharMovelistCount) {
+        active_p1_idx = p1_idx;
+        last_p1_idx = p1_idx;
+        match_p1_locked = true;
+    } else if (active_p1_idx < 0 && last_p1_idx >= 0) {
+        active_p1_idx = last_p1_idx;
+    }
+    if (p2_idx >= 0 && p2_idx < kCharMovelistCount) {
+        active_p2_idx = p2_idx;
+        last_p2_idx = p2_idx;
+    } else if (active_p2_idx < 0 && last_p2_idx >= 0) {
+        active_p2_idx = last_p2_idx;
+    }
+    scroll_p1 = 0;
+    scroll_p2 = 0;
+}

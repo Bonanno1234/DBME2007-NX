@@ -13,10 +13,14 @@ public:
     int bgm_volume = 85;
     bool request_exit = false;
     bool request_char_select = false;
+    bool request_fix_freeze = false;
+    bool request_fix_movecmd = false;
 
     int tab = 0;                // 0 = Move Command (P1 | P2), 1 = Controls, 2 = Settings
     int active_p1_idx = -1;
     int active_p2_idx = -1;
+    int last_p1_idx = -1;
+    int last_p2_idx = -1;
     bool match_p1_locked = false;
     bool p1_sff_seen = false;
     int scroll_p1 = 0;
@@ -26,6 +30,8 @@ public:
     void load_ini(const std::string& base_dir);
     void save_ini();
     void reset_match_chars();
+    int find_char_index(const std::string& name_or_folder) const;
+    void apply_ram_chars(int p1_idx, int p2_idx);
     void notify_char_loaded(const std::string& path);
     void toggle();
     void handle_button(int btn); // 0=Up,1=Down,2=Left,3=Right,4=A,5=B,6=L,7=R,8=ZL,9=ZR,10=Plus

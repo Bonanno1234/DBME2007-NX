@@ -577,12 +577,75 @@ struct PlayerKeyMap {
     uint8_t start;
 };
 
-static const PlayerKeyMap kPlayerKeys[2] = {
-    // P1: Arrows + A,S,D (a,b,c) + Z,X,C (x,y,z) + Enter
+static PlayerKeyMap kPlayerKeys[2] = {
+    // P1 fallback: Arrows + A,S,D (a,b,c) + Z,X,C (x,y,z) + Enter
     { AK_UP, AK_DOWN, AK_LEFT, AK_RIGHT, AK_A, AK_S, AK_D, AK_Z, AK_X, AK_C, AK_ENTER },
-    // P2: I,K,J,L + Numpad 0,2,4 (a,b,c) + Numpad 1,3,5 (x,y,z) + Numpad Enter (91)
-    { AK_I, AK_K, AK_J, AK_L, 76, 78, 80, 77, 79, 81, 91 }
+    // P2 fallback (WinMUGEN default via 0x4B5978 table, auto-overridden from data/mugen.cfg at boot)
+    { 42, 39, 38, 40, 76, 78, 80, 77, 79, 81, 91 }
 };
+
+// Auto-read [P1 Keys] & [P2 Keys] from data/mugen.cfg and map via DBME2007.exe's own 0x4B5978 table
+static void load_mugen_keybindings(CPU& cpu, const std::string& base_dir) {
+    uint8_t mugen_to_alleg[512];
+    std::memset(mugen_to_alleg, 0, sizeof(mugen_to_alleg));
+    for (uint32_t sc = 1; sc < 115; sc++) {
+        uint32_t mk = cpu.r32(0x4B5978u + sc * 4u);
+        if (mk > 0 && mk < 512 && mugen_to_alleg[mk] == 0) {
+            mugen_to_alleg[mk] = (uint8_t)sc;
+        }
+    }
+    std::string cfg_path = base_dir + "/data/mugen.cfg";
+    FILE* f = std::fopen(cfg_path.c_str(), "rb");
+    if (!f) {
+        dbme_log("[DBME2007-NX] mugen.cfg not found at %s, using fallback P1/P2 keys\n", cfg_path.c_str());
+        return;
+    }
+    char line[512];
+    int sec = -1; // 0 = P1 Keys, 1 = P2 Keys
+    while (std::fgets(line, sizeof(line), f)) {
+        char* s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s == ';' || *s == '#' || *s == '\r' || *s == '\n' || *s == 0) continue;
+        if (*s == '[') {
+            std::string hdr;
+            for (char* q = s + 1; *q && *q != ']'; q++) hdr.push_back((char)std::tolower((unsigned char)*q));
+            if (hdr == "p1 keys") sec = 0;
+            else if (hdr == "p2 keys") sec = 1;
+            else sec = -1;
+            continue;
+        }
+        if (sec < 0 || sec > 1) continue;
+        char* eq = std::strchr(s, '=');
+        if (!eq) continue;
+        std::string key;
+        for (char* q = s; q < eq; q++) {
+            if (!std::isspace((unsigned char)*q)) key.push_back((char)std::tolower((unsigned char)*q));
+        }
+        int val = std::atoi(eq + 1);
+        if (val <= 0 || val >= 512) continue;
+        uint8_t sc = mugen_to_alleg[val];
+        if (!sc) continue;
+        auto& km = kPlayerKeys[sec];
+        if (key == "jump")        km.up      = sc;
+        else if (key == "crouch") km.down    = sc;
+        else if (key == "left")   km.left    = sc;
+        else if (key == "right")  km.right   = sc;
+        else if (key == "a")      km.kick_l  = sc;
+        else if (key == "b")      km.kick_m  = sc;
+        else if (key == "c")      km.kick_h  = sc;
+        else if (key == "x")      km.punch_l = sc;
+        else if (key == "y")      km.punch_m = sc;
+        else if (key == "z")      km.punch_h = sc;
+        else if (key == "start")  km.start   = sc;
+    }
+    std::fclose(f);
+    for (int p = 0; p < 2; p++) {
+        const auto& km = kPlayerKeys[p];
+        dbme_log("[DBME2007-NX] P%d keys (mugen.cfg): U=%u D=%u L=%u R=%u a=%u b=%u c=%u x=%u y=%u z=%u S=%u\n",
+                 p + 1, km.up, km.down, km.left, km.right, km.kick_l, km.kick_m, km.kick_h,
+                 km.punch_l, km.punch_m, km.punch_h, km.start);
+    }
+}
 
 struct MacroStep {
     uint8_t keys[4];
@@ -775,6 +838,44 @@ static void clear_player_keys(int p) {
     set_alleg_key(km.start, false);
 }
 
+// Read live P1 & P2 fighter names directly from WinMUGEN guest RAM (0x4B5B4C -> +0xB754 / +0xB758)
+static void detect_chars_from_ram() {
+    if (!g_cpu || !g_cpu->mem) {
+        g_overlay.apply_ram_chars(-1, -1);
+        return;
+    }
+    int found[2] = {-1, -1};
+    uint32_t game_ptr = g_cpu->r32(0x4B5B4Cu);
+    if (game_ptr >= 0x10000u && (uint64_t)game_ptr + 0xB800u < g_cpu->mem_size) {
+        const uint32_t offs[2] = { 0xB754u, 0xB758u };
+        for (int p = 0; p < 2; p++) {
+            uint32_t pptr = g_cpu->r32(game_ptr + offs[p]);
+            if (pptr >= 0x10000u && (uint64_t)pptr + 0x40u < g_cpu->mem_size) {
+                uint32_t info = g_cpu->r32(pptr);
+                if (info >= 0x10000u && (uint64_t)info + 0x80u < g_cpu->mem_size) {
+                    char buf1[49] = {}, buf2[49] = {};
+                    for (int k = 0; k < 48; k++) {
+                        uint8_t c = g_cpu->r8(info + (uint32_t)k);
+                        if (!c) break;
+                        buf1[k] = (char)c;
+                    }
+                    for (int k = 0; k < 48; k++) {
+                        uint8_t c = g_cpu->r8(info + 0x30u + (uint32_t)k);
+                        if (!c) break;
+                        buf2[k] = (char)c;
+                    }
+                    int idx = g_overlay.find_char_index(buf2);
+                    if (idx < 0) idx = g_overlay.find_char_index(buf1);
+                    found[p] = idx;
+                }
+            }
+        }
+    }
+    g_overlay.apply_ram_chars(found[0], found[1]);
+    dbme_log("[DBME2007-NX] Fix Move Command: RAM=(%d,%d) active=(%d,%d)\n",
+             found[0], found[1], g_overlay.active_p1_idx, g_overlay.active_p2_idx);
+}
+
 static void clear_all_alleg_keys() {
     clear_player_keys(0);
     clear_player_keys(1);
@@ -829,6 +930,12 @@ static void pump_events_and_timers() {
     if (!appletMainLoop()) { hle_clean_exit(0); }
 #endif
 
+    static bool g_keys_loaded = false;
+    if (!g_keys_loaded && g_cpu && g_cpu->mem && g_cpu->r32(0x4B5978u + AK_A * 4u) != 0) {
+        g_keys_loaded = true;
+        load_mugen_keybindings(*g_cpu, g_base_dir);
+    }
+
     // Poll SDL events
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
@@ -872,6 +979,7 @@ static void pump_events_and_timers() {
             // P1 Port Menu toggle: R3 always, or L3 when P1 uses a Single Joy-Con
             if (p == 0 && dn && (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK || (single_jc && b == SDL_CONTROLLER_BUTTON_LEFTSTICK))) {
                 g_overlay.toggle();
+                if (g_overlay.active && (g_overlay.active_p1_idx < 0 || g_overlay.active_p2_idx < 0)) detect_chars_from_ram();
                 clear_all_alleg_keys();
                 continue;
             }
@@ -1031,6 +1139,22 @@ static void pump_events_and_timers() {
     }
 
     static int g_esc_pulse_ticks = 0;
+    static int g_f4_pulse_ticks = 0;
+    if (g_overlay.request_fix_movecmd) {
+        g_overlay.request_fix_movecmd = false;
+        detect_chars_from_ram();
+    }
+    if (g_overlay.request_fix_freeze) {
+        g_overlay.request_fix_freeze = false;
+        clear_all_alleg_keys();
+        g_players[0].facing_right = true; g_players[1].facing_right = false;
+        set_alleg_key(AK_F4, true);
+        g_f4_pulse_ticks = 6; // Pulse WinMUGEN native F4 Round Reset to unstuck both fighters cleanly
+        dbme_log("[DBME2007-NX] Fix Freeze triggered (F4 Round Reset + keys cleared)\n");
+    } else if (g_f4_pulse_ticks > 0) {
+        g_f4_pulse_ticks--;
+        if (g_f4_pulse_ticks == 0) set_alleg_key(AK_F4, false);
+    }
     if (g_overlay.request_char_select) {
         g_overlay.request_char_select = false;
         clear_all_alleg_keys();
@@ -1620,7 +1744,7 @@ done_mb:
         std::string raw = read_guest_str(arg(0));
         std::string real = resolve_path(raw);
         std::string low = real; for (char& c : low) c = (char)std::tolower((unsigned char)c);
-        if (low.find("select.") != std::string::npos || low.find("vs.") != std::string::npos || low.find("title.") != std::string::npos) {
+        if (low.find("select.") != std::string::npos || low.find("title.") != std::string::npos) {
             g_overlay.reset_match_chars();
         }
         BGMPlayer::instance().play(real, true);
@@ -1641,7 +1765,7 @@ done_mb:
     if (fn == "DYN_BASS_StreamCreateFile") {
         std::string p = resolve_path(read_guest_str(arg(1)));
         std::string low = p; for (char& c : low) c = (char)std::tolower((unsigned char)c);
-        if (low.find("select.") != std::string::npos || low.find("vs.") != std::string::npos || low.find("title.") != std::string::npos) {
+        if (low.find("select.") != std::string::npos || low.find("title.") != std::string::npos) {
             g_overlay.reset_match_chars();
         }
         bool loop = (arg(4) & 4u) != 0;
@@ -2064,7 +2188,7 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
     g_cpu = &cpu;
     g_base_dir = base_dir;
     g_log_fp = std::fopen((base_dir + "/dbme2007_nx.log").c_str(), "w");
-    dbme_log("[DBME2007-NX v1.5.3] Booting from: %s\n", base_dir.c_str());
+    dbme_log("[DBME2007-NX v1.5.4] Booting from: %s\n", base_dir.c_str());
 #ifdef __SWITCH__
     appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
     std::atexit([]() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); });
@@ -2136,7 +2260,18 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
 #else
     FILE* fexe = std::fopen(exe_path.c_str(), "rb");
 #endif
-    if (!fexe) { dbme_log("[DBME2007-NX] Could not load %s\n", exe_path.c_str()); return false; }
+    if (!fexe) {
+        dbme_log("[DBME2007-NX] Could not load %s\n", exe_path.c_str());
+        SwitchOverlay::show_error_screen(g_ren, "MISSING FILE: DBME2007.EXE", "COPY DBME2007.EXE INTO SDMC:/SWITCH/DBME2007-NX/");
+        SDL_Event ev;
+        for (int w = 0; w < 600; w++) {
+            while (SDL_PollEvent(&ev)) {
+                if (ev.type == SDL_QUIT || ev.type == SDL_KEYDOWN || ev.type == SDL_CONTROLLERBUTTONDOWN) return false;
+            }
+            SDL_Delay(16);
+        }
+        return false;
+    }
     std::fseek(fexe, 0, SEEK_END);
     size_t esz = (size_t)std::ftell(fexe);
     std::fseek(fexe, 0, SEEK_SET);
@@ -2157,6 +2292,7 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
         if (rs > 0 && rp + rs <= pe.size()) std::memcpy(cpu.mem + img_base + va, pe.data() + rp, rs);
     }
 
+    // (mugen.cfg keybindings are auto-loaded in pump_events_and_timers once 0x4B5978 is initialized)
     // Allocate Allegro global variables & GFX_VTABLE
     g_alleg_key_va       = guest_alloc(256, true);
     g_alleg_joy_va       = guest_alloc(1024, true);
