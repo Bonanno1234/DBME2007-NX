@@ -1,5 +1,7 @@
 # Dragon Ball Z Mugen Edition 2007 - Nintendo Switch Port (Enhanced Edition)
 
+<img width="1280" height="720" alt="2026123017165000" src="https://github.com/user-attachments/assets/9305c4da-b18d-4565-9912-e598bd643194" />
+
 ![Platform](https://img.shields.io/badge/Platform-Nintendo%20Switch-E60012?style=flat-square)
 ![Version](https://img.shields.io/badge/Release-v1.5.3-blue?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Playable-brightgreen?style=flat-square)
@@ -21,10 +23,11 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 <!-- Replace with actual screenshots captured directly from Nintendo Switch hardware -->
 | Loading / Main Menu | In-Game Match |
 | :---: | :---: |
-| ![Menu](docs/screenshots/menu.jpg) | ![Gameplay](docs/screenshots/gameplay.jpg) |
+| <img width="1280" height="720" alt="2026123017170500" src="https://github.com/user-attachments/assets/625ea3be-b782-43ee-b39e-ba8ffc4da377" />| <img width="1280" height="720" alt="2026123017173600" src="https://github.com/user-attachments/assets/93bade6f-6827-46b8-814a-0f542cf1830c" /> |
 
 ### Features
 
+<img width="1280" height="720" alt="2026123017171100" src="https://github.com/user-attachments/assets/6e18273a-76ac-4182-b2a1-2799997197f5" />
 - **Native ARM64 Static Recompilation**: Runs the original 2007 engine logic natively on Nintendo Switch hardware at 60 FPS with dynamic guest RAM allocation up to **1024 MB** (in Title Override / Full RAM mode).
 - **720p Switch In-Game Overlay (`R3`)**:
   - **2-Column Live Move Command (`P1 | P2`)** covering all characters with 8-directional arrow glyphs, compact `2X(↓↘→)` notation, and automatic `(ZR+...)` / `(ZL+...)` Easy Skill hints.
@@ -62,6 +65,8 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 
 ### Controls
 
+<img width="1280" height="720" alt="2026123017173900" src="https://github.com/user-attachments/assets/e8428ab6-85df-4bd4-87c2-c7d1fb2e8558" />
+
 | Action | Switch Input |
 | :--- | :--- |
 | Move / Jump / Crouch | D-Pad / Left Stick |
@@ -92,6 +97,8 @@ The Character Select grid includes hidden rows below the bottom visible row (`Go
 - **Hidden Row 2 (`↓` twice):** `kwhale`, `Kraken` *(+ 6 extra hidden slots if you add the remaining unlisted `chars/` folders in `data/select.def`: `ssj3`, `GotenGT`, `Ultimate-gohan`, `ICell`, `Goku SSJ2`, and `son-goku` with `rows = 10` in `data/system.def`)*
 
 ### Testing Status
+
+<img width="1280" height="720" alt="2026123017170200" src="https://github.com/user-attachments/assets/997bb2de-d629-4719-927d-d01a667bdd82" />
 
 Tested on real Nintendo Switch hardware in **Title Override (Full RAM mode, 1024 MB guest heap)** for **v1.5.3**:
 
