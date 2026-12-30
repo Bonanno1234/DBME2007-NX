@@ -241,8 +241,8 @@ void SwitchOverlay::handle_button(int btn) {
             scroll_p2++;
         }
     } else if (tab == 2) { // Settings
-        if (btn == 0) settings_cursor = (settings_cursor - 1 + 7) % 7;
-        else if (btn == 1) settings_cursor = (settings_cursor + 1) % 7;
+        if (btn == 0) settings_cursor = (settings_cursor - 1 + 9) % 9;
+        else if (btn == 1) settings_cursor = (settings_cursor + 1) % 9;
         else if (btn == 2 || btn == 3 || btn == 4) {
             if (settings_cursor == 0) {
                 display_mode = (btn == 2) ? ((display_mode + 3) % 4) : ((display_mode + 1) % 4);
@@ -266,6 +266,10 @@ void SwitchOverlay::handle_button(int btn) {
                 skip_intro = !skip_intro;
                 save_ini();
             } else if (settings_cursor == 6 && btn == 4) {
+                request_fix_freeze = true; active = false;
+            } else if (settings_cursor == 7 && btn == 4) {
+                request_fix_movecmd = true; tab = 0; scroll_p1 = 0; scroll_p2 = 0;
+            } else if (settings_cursor == 8 && btn == 4) {
                 save_ini(); request_char_select = true; active = false;
             }
         }
@@ -282,8 +286,8 @@ void SwitchOverlay::render(SDL_Renderer* ren) {
     SDL_RenderDrawRect(ren, &bg);
 
     SDL_Color gold{255, 200, 40, 255}, white{240, 240, 245, 255}, cyan{100, 220, 255, 255}, dim{150, 155, 175, 255};
-    draw_text(ren, 90, 60, "DBME2007-NX  V1.5.3   PORT BY BONANO", 3, gold);
-    draw_text(ren, 90, 96, "[ZR] SWITCH TAB    [B / R3] RESUME", 2, dim);
+    draw_text(ren, 90, 60, "DBME2007-NX  V1.5.5   PORT BY BONANO", 3, gold);
+    draw_text(ren, 90, 96, "[ZR / Y] SWITCH TAB    [B / R3 / STICK] RESUME", 2, dim);
 
     const char* tabs[3] = {"1. MOVE COMMAND", "2. CONTROLS", "3. SETTINGS"};
     for (int i = 0; i < 3; i++) {
@@ -392,8 +396,8 @@ void SwitchOverlay::render(SDL_Renderer* ren) {
             "[Y] / [X] / [R/SR] : LIGHT / MEDIUM / HEAVY PUNCH (X / Y / Z)",
             "[B] / [A] / [L/SL] : LIGHT / MEDIUM / HEAVY KICK  (A / B / C)",
             "[+] PLUS / [-]     : P1 START / ESC   |   P2 START (BOTH + AND -)",
-            "SINGLE JOY-CON P1  : [SL+SR]+[-] = START  |  [SL+SR]+[+] = ESC",
-            "[R3] (OR [L3] 1JC) : IN-GAME MENU (USE [ZR] OR [Y] TO SWITCH TABS)",
+            "SINGLE JOY-CON P1  : [SL+SR]+[-/+] = START  |  [-/+] = ESC",
+            "[R3] (STICK 1JC)   : IN-GAME MENU (USE [ZR] OR [Y] TO SWITCH TABS)",
         };
         int y = 186;
         for (const char* l : lines) { draw_text(ren, 96, y, l, 2, white); y += 34; }
@@ -414,22 +418,24 @@ void SwitchOverlay::render(SDL_Renderer* ren) {
             "4:3 AMBIENT FILL",
             "4:3 CLASSIC"
         };
-        char items[7][96];
+        char items[9][96];
         std::snprintf(items[0], 96, "DISPLAY MODE : %s", kModeNames[display_mode & 3]);
         std::snprintf(items[1], 96, "PIXEL FILTER : %s", smooth_filter ? "SMOOTH (LINEAR)" : "CRISP (NEAREST)");
         std::snprintf(items[2], 96, "CRT SCANLINES: %s", scanlines ? "ON" : "OFF");
         std::snprintf(items[3], 96, "BGM VOLUME   : %d%%", bgm_volume);
         std::snprintf(items[4], 96, "EASY SKILL   : %s", easy_skill ? "ON (ZR/ZL + D-PAD ASSIST)" : "OFF (CLASSIC)");
         std::snprintf(items[5], 96, "BOOT INTRO   : %s", skip_intro ? "FAST SKIP (2-3S)" : "FULL 77MB VIDEO");
-        std::snprintf(items[6], 96, "EXIT TO CHOOSE CHARACTER OR MAIN MENU");
-        int y = 188;
-        for (int i = 0; i < 7; i++) {
+        std::snprintf(items[6], 96, "FIX FREEZE   : UNSTUCK FIGHTER / RESET ROUND");
+        std::snprintf(items[7], 96, "FIX MOVE CMD : RELOAD P1/P2 MOVE LIST NOW");
+        std::snprintf(items[8], 96, "EXIT TO CHOOSE CHARACTER OR MAIN MENU");
+        int y = 182;
+        for (int i = 0; i < 9; i++) {
             if (i == settings_cursor) {
-                SDL_Rect sel{90, y - 6, 1060, 36};
+                SDL_Rect sel{90, y - 6, 1060, 34};
                 SDL_SetRenderDrawColor(ren, 255, 140, 0, 90);
                 SDL_RenderFillRect(ren, &sel);
             }
-            draw_text(ren, 110, y, items[i], 3, i == settings_cursor ? gold : white);
+            draw_text(ren, 110, y, items[i], 3, i == settings_cursor ? gold : (i == 6 || i == 7 ? cyan : white));
             y += 50;
         }
     }
@@ -485,7 +491,7 @@ void SwitchOverlay::show_loading_screen(SDL_Renderer* ren, const char* msg) {
     SDL_Rect badge{12, 678, 444, 30};
     SDL_SetRenderDrawColor(ren, 10, 10, 20, 200);
     SDL_RenderFillRect(ren, &badge);
-    draw_text(ren, 22, 686, "DBME2007-NX V1.5.3   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
+    draw_text(ren, 22, 686, "DBME2007-NX V1.5.5   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }
 
@@ -501,7 +507,7 @@ void SwitchOverlay::show_error_screen(SDL_Renderer* ren, const char* title, cons
     draw_text(ren, 110, 155, title ? title : "ERROR MESSAGE", 3, SDL_Color{255, 200, 40, 255});
     draw_text(ren, 110, 230, msg ? msg : "UNEXPECTED ERROR", 2, SDL_Color{235, 235, 245, 255});
     draw_text(ren, 110, 520, "LOG SAVED TO: DBME2007_NX.LOG   (PRESS + OR B TO EXIT)", 2, SDL_Color{140, 160, 220, 255});
-    draw_text(ren, 20, 686, "DBME2007-NX V1.5.3   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
+    draw_text(ren, 20, 686, "DBME2007-NX V1.5.5   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }
 

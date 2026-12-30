@@ -976,8 +976,8 @@ static void pump_events_and_timers() {
             if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)  pi.sl_held = dn;
             if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) pi.sr_held = dn;
 
-            // P1 Port Menu toggle: R3 always, or L3 when P1 uses a Single Joy-Con
-            if (p == 0 && dn && (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK || (single_jc && b == SDL_CONTROLLER_BUTTON_LEFTSTICK))) {
+            // P1 Port Menu toggle: R3 on Full Controller, or Stick-Click (START b10 in devkitPro SDL2 single Joy-Con) / L3 on Single Joy-Con
+            if (p == 0 && dn && (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK || (single_jc && (b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_LEFTSTICK)))) {
                 g_overlay.toggle();
                 if (g_overlay.active && (g_overlay.active_p1_idx < 0 || g_overlay.active_p2_idx < 0)) detect_chars_from_ram();
                 clear_all_alleg_keys();
@@ -1049,16 +1049,25 @@ static void pump_events_and_timers() {
 
                 // Start / Back handling for Full Controller & Single Joy-Con
                 if (p == 0) {
-                    if (b == SDL_CONTROLLER_BUTTON_START) {
-                        if (single_jc && pi.sl_held && pi.sr_held) set_alleg_key(AK_ESC, dn);
-                        else set_alleg_key(km.start, dn);
-                    }
-                    if (b == SDL_CONTROLLER_BUTTON_BACK) {
-                        if (single_jc && pi.sl_held && pi.sr_held) set_alleg_key(km.start, dn);
-                        else set_alleg_key(AK_ESC, dn);
+                    if (single_jc) {
+                        // On Single Horizontal Joy-Con (devkitPro SDL2 pad_mapping_left/right_joy):
+                        //   b10 (START) = Stick Click (reserved for Port Menu toggle above)
+                        //   b11 (BACK)  = '-' (Joy-Con L) or '+' (Joy-Con R)
+                        if (b == SDL_CONTROLLER_BUTTON_BACK) {
+                            if (dn) {
+                                if (pi.sl_held && pi.sr_held) set_alleg_key(km.start, true);
+                                else set_alleg_key(AK_ESC, true);
+                            } else {
+                                set_alleg_key(km.start, false);
+                                set_alleg_key(AK_ESC, false);
+                            }
+                        }
+                    } else {
+                        if (b == SDL_CONTROLLER_BUTTON_START) set_alleg_key(km.start, dn);
+                        if (b == SDL_CONTROLLER_BUTTON_BACK)  set_alleg_key(AK_ESC, dn);
                     }
                 } else {
-                    // P2: both + (Joy-Con R / Pro) and - (Joy-Con L) act as P2 Start / Taunt
+                    // P2: both + (Pro/Dual) and -/+ or Stick Click (Single Joy-Con) act as P2 Start / Taunt
                     if (b == SDL_CONTROLLER_BUTTON_START || b == SDL_CONTROLLER_BUTTON_BACK) {
                         set_alleg_key(km.start, dn);
                     }
@@ -1069,15 +1078,41 @@ static void pump_events_and_timers() {
             int p = get_pad_player(ev.caxis.which);
             if (p < 0 || p > 1) continue;
             auto& pi = g_players[p];
+            const auto& km = kPlayerKeys[p];
+            bool single_jc = is_single_joycon(p);
             if (ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
-                bool zl = ev.caxis.value > 14000;
-                if (p == 0 && g_overlay.active && zl && !pi.zl_held) g_overlay.handle_button(8);
-                pi.zl_held = zl;
+                bool trig = ev.caxis.value > 14000;
+                if (single_jc) {
+                    // devkitPro SDL2 maps Single Horizontal Joy-Con SL -> b8 (TRIGGERLEFT)
+                    if (trig != pi.sl_held) {
+                        pi.sl_held = trig;
+                        if (g_overlay.active) {
+                            if (p == 0 && trig) g_overlay.handle_button(6);
+                        } else {
+                            set_alleg_key(km.kick_h, trig); // L = Heavy Kick (c)
+                        }
+                    }
+                } else {
+                    if (p == 0 && g_overlay.active && trig && !pi.zl_held) g_overlay.handle_button(8);
+                    pi.zl_held = trig;
+                }
             }
             if (ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
-                bool zr = ev.caxis.value > 14000;
-                if (p == 0 && g_overlay.active && zr && !pi.zr_held) g_overlay.handle_button(9);
-                pi.zr_held = zr;
+                bool trig = ev.caxis.value > 14000;
+                if (single_jc) {
+                    // devkitPro SDL2 maps Single Horizontal Joy-Con SR -> b9 (TRIGGERRIGHT)
+                    if (trig != pi.sr_held) {
+                        pi.sr_held = trig;
+                        if (g_overlay.active) {
+                            if (p == 0 && trig) g_overlay.handle_button(7);
+                        } else {
+                            set_alleg_key(km.punch_h, trig); // R = Heavy Punch (z)
+                        }
+                    }
+                } else {
+                    if (p == 0 && g_overlay.active && trig && !pi.zr_held) g_overlay.handle_button(9);
+                    pi.zr_held = trig;
+                }
             }
             if (g_overlay.active) {
                 // Allow P1 Left Stick to navigate Port Menu Overlay (essential for Single Joy-Con)
@@ -2188,7 +2223,7 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
     g_cpu = &cpu;
     g_base_dir = base_dir;
     g_log_fp = std::fopen((base_dir + "/dbme2007_nx.log").c_str(), "w");
-    dbme_log("[DBME2007-NX v1.5.4] Booting from: %s\n", base_dir.c_str());
+    dbme_log("[DBME2007-NX v1.5.5] Booting from: %s\n", base_dir.c_str());
 #ifdef __SWITCH__
     appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
     std::atexit([]() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); });
