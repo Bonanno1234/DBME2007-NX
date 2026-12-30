@@ -99,9 +99,7 @@ The Character Select grid includes hidden rows below the bottom visible row (`Go
 
 ### Testing Status
 
-<img width="1280" height="720" alt="2026123017170200" src="https://github.com/user-attachments/assets/997bb2de-d629-4719-927d-d01a667bdd82" />
-
-Tested on real Nintendo Switch hardware in **Title Override (Full RAM mode, 1024 MB guest heap)** for **v1.5.3**:
+Tested on real Nintendo Switch hardware in **Title Override (Full RAM mode, 1024 MB guest heap)** for **v1.5.5**:
 
 | Component | Status | Notes |
 | :--- | :---: | :--- |
@@ -125,6 +123,11 @@ Tested on real Nintendo Switch hardware in **Title Override (Full RAM mode, 1024
 Open a [GitHub Issue](../../issues/new/choose) using the **Bug Report** template with your port version, HOS/Atmosphere version, launch mode, characters/stage, reproduction steps, `sdmc:/switch/DBME2007-NX/dbme2007_nx.log`, and `sdmc:/atmosphere/crash_reports/` (if crashed).
 
 ### Changelog
+
+#### v1.5.5 - 2026-12-31 (Latest)
+- **In-Game Recovery Tools (`R3 -> Settings`):**
+  - **`FIX FREEZE (RESET ROUND & UNSTUCK FIGHTERS)`:** Clears stuck keys/macros and pulses WinMUGEN native `F4` Round Reset to immediately unstuck frozen fighters or broken animations.
+  - **`FIX MOVE CMD (RE-DETECT P1 & P2 FROM RAM)`:** Reads active P1/P2 fighter names directly from WinMUGEN guest RAM (`0x4B5B4C -> +0xB754 / +0xB758`) with persistent fallback cache, and permanently removes the `vs.ogg` Move Command wipe in `bgm_player.cpp` + auto-recovers whenever opening `R3`.
 
 #### v1.5.4 - 2026-12-31 (Latest)
 - **In-Game Recovery Tools (`R3 -> Settings`):**
