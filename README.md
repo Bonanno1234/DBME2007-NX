@@ -129,7 +129,7 @@ Open a [GitHub Issue](../../issues/new/choose) using the **Bug Report** template
   - **`FIX FREEZE (RESET ROUND & UNSTUCK FIGHTERS)`:** Clears stuck keys/macros and pulses WinMUGEN native `F4` Round Reset to immediately unstuck frozen fighters or broken animations.
   - **`FIX MOVE CMD (RE-DETECT P1 & P2 FROM RAM)`:** Reads active P1/P2 fighter names directly from WinMUGEN guest RAM (`0x4B5B4C -> +0xB754 / +0xB758`) with persistent fallback cache, and permanently removes the `vs.ogg` Move Command wipe in `bgm_player.cpp` + auto-recovers whenever opening `R3`.
 
-#### v1.5.4 - 2026-12-31 (Latest)
+#### v1.5.4 - 2026-12-31
 - **In-Game Recovery Tools (`R3 -> Settings`):**
   - **`FIX FREEZE (RESET ROUND & UNSTUCK FIGHTERS)`:** Clears stuck keys/macros and pulses WinMUGEN native `F4` Round Reset to immediately unstuck frozen fighters or broken animations.
   - **`FIX MOVE CMD (RE-DETECT P1 & P2 FROM RAM)`:** Reads active P1/P2 fighter names directly from WinMUGEN guest RAM (`0x4B5B4C -> +0xB754 / +0xB758`) with persistent fallback cache, and permanently removes the `vs.ogg` Move Command wipe in `bgm_player.cpp` + auto-recovers whenever opening `R3`.
