@@ -38,6 +38,8 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
 - **Custom 720p Loading Screen & Switch Icon**: Centered Dragon Ball Z loading screen artwork embedded in RomFS + custom 256×256 icon.
 - **Local 2-Player Support**: Second Joy-Con pair / Pro Controller auto-mapped for VS Mode.
 
+<img width="1280" height="720" alt="2026123017173900" src="https://github.com/user-attachments/assets/f90d19f7-d27a-481b-add4-be765965e31d" />
+
 ### Requirements & Installation
 
 - **Requirements:** Modded Nintendo Switch running custom firmware (**Atmosphere** / **HOS [e.g., 19.0.1+]**) and original PC files from **Dragon Ball M.U.G.E.N Edition 2007**.
@@ -61,6 +63,8 @@ An unofficial **Native Nintendo Switch Port (Enhanced Edition)** of **Dragon Bal
   4. Launch **Dragon Ball Z Mugen Edition 2007** via **Homebrew Menu** using **Title Override / Full RAM mode** (hold `R` while launching any installed game on the Home Menu).
 
 ### Controls
+
+<img width="1280" height="720" alt="2026123017173900" src="https://github.com/user-attachments/assets/46da71e9-09c4-4ef0-a6bb-3beb98fb7ae1" />
 
 | Action | Switch Input |
 | :--- | :--- |
