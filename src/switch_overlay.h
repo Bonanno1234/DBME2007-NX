@@ -1,5 +1,6 @@
 #pragma once
 #include <SDL2/SDL.h>
+#include <cstdint>
 #include <string>
 
 class SwitchOverlay {
@@ -23,13 +24,14 @@ public:
     int last_p2_idx = -1;
     bool match_p1_locked = false;
     bool p1_sff_seen = false;
+    uint64_t last_stage_load_ms = 0;
     int scroll_p1 = 0;
     int scroll_p2 = 0;
     int settings_cursor = 0;
 
     void load_ini(const std::string& base_dir);
     void save_ini();
-    void reset_match_chars();
+    void reset_match_chars(bool force = false);
     int find_char_index(const std::string& name_or_folder) const;
     void apply_ram_chars(int p1_idx, int p2_idx);
     void notify_char_loaded(const std::string& path);

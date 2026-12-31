@@ -154,7 +154,11 @@ void SwitchOverlay::save_ini() {
     std::fclose(f);
 }
 
-void SwitchOverlay::reset_match_chars() {
+void SwitchOverlay::reset_match_chars(bool force) {
+    uint64_t now_ms = SDL_GetTicks64();
+    if (!force && last_stage_load_ms != 0 && (now_ms - last_stage_load_ms) < 12000ULL) {
+        return; // Protect active match chars for 12s after char/stage asset loads
+    }
     match_p1_locked = false;
     p1_sff_seen = false;
     active_p1_idx = -1;
@@ -166,6 +170,16 @@ void SwitchOverlay::reset_match_chars() {
 void SwitchOverlay::notify_char_loaded(const std::string& path) {
     std::string low = path;
     for (char& c : low) { if (c == '\\') c = '/'; else if (c >= 'A' && c <= 'Z') c += 32; }
+
+    // Update 12000ms protection timer whenever a stage or character asset is loaded
+    bool is_stage = (low.find("/stages/") != std::string::npos || low.rfind("stages/", 0) == 0);
+    if (is_stage) {
+        if (low.find(".def") != std::string::npos || low.find(".sff") != std::string::npos) {
+            last_stage_load_ms = SDL_GetTicks64();
+        }
+        return;
+    }
+
     size_t pos = low.find("/chars/");
     if (pos == std::string::npos) {
         if (low.rfind("chars/", 0) == 0) pos = 0;
@@ -180,29 +194,42 @@ void SwitchOverlay::notify_char_loaded(const std::string& path) {
 
     bool is_cmd = (low.find(".cmd") != std::string::npos);
     bool is_sff = (low.find(".sff") != std::string::npos);
-    if (!is_cmd && !is_sff) return;
+    bool is_other_char_asset = (low.find(".cns") != std::string::npos ||
+                                low.find(".air") != std::string::npos ||
+                                low.find(".snd") != std::string::npos);
+    if (!is_cmd && !is_sff && !is_other_char_asset) return;
 
-    if (is_sff) {
-        if (match_p1_locked && active_p2_idx < 0) p1_sff_seen = true;
-        return;
-    }
+    last_stage_load_ms = SDL_GetTicks64();
 
+    if (is_other_char_asset) return;
+
+    int matched_idx = -1;
     for (int i = 0; i < kCharMovelistCount; i++) {
         std::string cf = kCharMovelists[i].folder;
         for (char& c : cf) if (c >= 'A' && c <= 'Z') c += 32;
-        if (cf == folder) {
-            if (!match_p1_locked) {
-                active_p1_idx = i;
-                scroll_p1 = 0;
-                match_p1_locked = true;
-                p1_sff_seen = false;
-            } else if (active_p2_idx < 0) {
-                if (i == active_p1_idx && !p1_sff_seen) return;
-                active_p2_idx = i;
-                scroll_p2 = 0;
-            }
-            return;
+        if (cf == folder) { matched_idx = i; break; }
+    }
+    if (matched_idx < 0) return;
+
+    if (is_sff) {
+        if (match_p1_locked && active_p2_idx < 0 && matched_idx == active_p1_idx) {
+            p1_sff_seen = true;
         }
+        return;
+    }
+
+    // .cmd opened: assign P1 first, then P2 (ignore duplicate P1 .cmd reads before P1 .sff)
+    if (!match_p1_locked) {
+        active_p1_idx = matched_idx;
+        last_p1_idx = matched_idx;
+        scroll_p1 = 0;
+        match_p1_locked = true;
+        p1_sff_seen = false;
+    } else if (active_p2_idx < 0) {
+        if (matched_idx == active_p1_idx && !p1_sff_seen) return;
+        active_p2_idx = matched_idx;
+        last_p2_idx = matched_idx;
+        scroll_p2 = 0;
     }
 }
 
@@ -286,7 +313,7 @@ void SwitchOverlay::render(SDL_Renderer* ren) {
     SDL_RenderDrawRect(ren, &bg);
 
     SDL_Color gold{255, 200, 40, 255}, white{240, 240, 245, 255}, cyan{100, 220, 255, 255}, dim{150, 155, 175, 255};
-    draw_text(ren, 90, 60, "DBME2007-NX  V1.5.5   PORT BY BONANO", 3, gold);
+    draw_text(ren, 90, 60, "DBME2007-NX  V1.5.6   PORT BY BONANO", 3, gold);
     draw_text(ren, 90, 96, "[ZR / Y] SWITCH TAB    [B / R3 / STICK] RESUME", 2, dim);
 
     const char* tabs[3] = {"1. MOVE COMMAND", "2. CONTROLS", "3. SETTINGS"};
@@ -491,7 +518,7 @@ void SwitchOverlay::show_loading_screen(SDL_Renderer* ren, const char* msg) {
     SDL_Rect badge{12, 678, 444, 30};
     SDL_SetRenderDrawColor(ren, 10, 10, 20, 200);
     SDL_RenderFillRect(ren, &badge);
-    draw_text(ren, 22, 686, "DBME2007-NX V1.5.5   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
+    draw_text(ren, 22, 686, "DBME2007-NX V1.5.6   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }
 
@@ -507,7 +534,7 @@ void SwitchOverlay::show_error_screen(SDL_Renderer* ren, const char* title, cons
     draw_text(ren, 110, 155, title ? title : "ERROR MESSAGE", 3, SDL_Color{255, 200, 40, 255});
     draw_text(ren, 110, 230, msg ? msg : "UNEXPECTED ERROR", 2, SDL_Color{235, 235, 245, 255});
     draw_text(ren, 110, 520, "LOG SAVED TO: DBME2007_NX.LOG   (PRESS + OR B TO EXIT)", 2, SDL_Color{140, 160, 220, 255});
-    draw_text(ren, 20, 686, "DBME2007-NX V1.5.5   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
+    draw_text(ren, 20, 686, "DBME2007-NX V1.5.6   PORT BY BONANO", 2, SDL_Color{255, 190, 30, 255});
     SDL_RenderPresent(ren);
 }
 
@@ -525,12 +552,15 @@ int SwitchOverlay::find_char_index(const std::string& name_or_folder) const {
     if (q.empty()) return -1;
     for (int i = 0; i < kCharMovelistCount; i++) {
         if (norm_char_key(kCharMovelists[i].folder) == q ||
+            norm_char_key(kCharMovelists[i].def_name) == q ||
             norm_char_key(kCharMovelists[i].display_name) == q) return i;
     }
     for (int i = 0; i < kCharMovelistCount; i++) {
         std::string nf = norm_char_key(kCharMovelists[i].folder);
+        std::string nn = norm_char_key(kCharMovelists[i].def_name);
         std::string nd = norm_char_key(kCharMovelists[i].display_name);
         if ((!nf.empty() && (q.find(nf) != std::string::npos || nf.find(q) != std::string::npos)) ||
+            (!nn.empty() && (q.find(nn) != std::string::npos || nn.find(q) != std::string::npos)) ||
             (!nd.empty() && (q.find(nd) != std::string::npos || nd.find(q) != std::string::npos))) {
             return i;
         }

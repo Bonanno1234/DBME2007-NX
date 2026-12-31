@@ -864,8 +864,8 @@ static void detect_chars_from_ram() {
                         if (!c) break;
                         buf2[k] = (char)c;
                     }
-                    int idx = g_overlay.find_char_index(buf2);
-                    if (idx < 0) idx = g_overlay.find_char_index(buf1);
+                    int idx = g_overlay.find_char_index(buf1);
+                    if (idx < 0) idx = g_overlay.find_char_index(buf2);
                     found[p] = idx;
                 }
             }
@@ -1194,7 +1194,7 @@ static void pump_events_and_timers() {
         g_overlay.request_char_select = false;
         clear_all_alleg_keys();
         g_players[0].facing_right = true; g_players[1].facing_right = false;
-        g_overlay.reset_match_chars();
+        g_overlay.reset_match_chars(true);
         set_alleg_key(AK_ESC, true);
         g_esc_pulse_ticks = 6; // Hold ESC briefly so MUGEN registers it cleanly, then auto-release
     } else if (g_esc_pulse_ticks > 0) {
@@ -2223,7 +2223,7 @@ bool hle_init(CPU& cpu, const std::string& base_dir) {
     g_cpu = &cpu;
     g_base_dir = base_dir;
     g_log_fp = std::fopen((base_dir + "/dbme2007_nx.log").c_str(), "w");
-    dbme_log("[DBME2007-NX v1.5.5] Booting from: %s\n", base_dir.c_str());
+    dbme_log("[DBME2007-NX v1.5.6] Booting from: %s\n", base_dir.c_str());
 #ifdef __SWITCH__
     appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
     std::atexit([]() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); });
